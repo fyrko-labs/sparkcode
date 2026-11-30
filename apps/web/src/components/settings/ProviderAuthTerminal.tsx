@@ -67,6 +67,7 @@ export default function ProviderAuthTerminal({
     <>
       <div
         ref={mountSurface}
+        data-terminal-owner="provider-auth"
         aria-label={gt("Provider sign-in terminal")}
         className="relative h-64 overflow-hidden rounded-md border border-border"
       />

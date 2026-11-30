@@ -348,8 +348,9 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         return;
       }
       if (
-        resolveShortcutCommand(event, keybindings, { context: { usagePageOpen } }) !==
-        "sidebar.toggle"
+        resolveShortcutCommand(event, keybindings, {
+          context: { usagePageOpen, terminalFocus: isTerminalFocused() },
+        }) !== "sidebar.toggle"
       )
         return;
 

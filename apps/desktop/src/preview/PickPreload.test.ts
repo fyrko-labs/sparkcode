@@ -44,6 +44,20 @@ it("switches tools from the keyboard after a toolbar button is clicked", () => {
   region.click();
   expect(document.documentElement.getAttribute("data-t3code-annotation-tool")).toBe("marquee");
 
+  for (const modifiers of [
+    { ctrlKey: true },
+    { altKey: true },
+    { metaKey: true },
+    { shiftKey: true },
+    { isComposing: true },
+    { keyCode: 229 },
+  ]) {
+    region.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "e", ...modifiers, bubbles: true, composed: true }),
+    );
+    expect(document.documentElement.getAttribute("data-t3code-annotation-tool")).toBe("marquee");
+  }
+
   region.dispatchEvent(new KeyboardEvent("keydown", { key: "v", bubbles: true, composed: true }));
 
   expect(

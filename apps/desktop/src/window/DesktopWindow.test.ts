@@ -207,23 +207,25 @@ const layerElectronTheme = Layer.succeed(ElectronTheme.ElectronTheme, {
   onUpdated: () => Effect.void,
 } satisfies ElectronTheme.ElectronTheme["Service"]);
 
-const layerDesktopEnvironment = DesktopEnvironment.layer(environmentInput).pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      NodeServices.layer,
-      DesktopConfig.layerTest({
-        T3CODE_PORT: "3773",
-        VITE_DEV_SERVER_URL: "http://127.0.0.1:5733",
-      }),
+const layerDesktopEnvironment = (platform: NodeJS.Platform = environmentInput.platform) =>
+  DesktopEnvironment.layer({ ...environmentInput, platform }).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        DesktopConfig.layerTest({
+          T3CODE_PORT: "3773",
+          VITE_DEV_SERVER_URL: "http://127.0.0.1:5733",
+        }),
+      ),
     ),
-  ),
-);
+  );
 
 const desktopWindowBoundsEquivalence = Schema.toEquivalence(
   DesktopAppSettings.DesktopWindowBoundsSchema,
 );
 
 function layerTest(input: {
+  readonly platform?: NodeJS.Platform;
   readonly window: Electron.BrowserWindow;
   readonly createCount: Ref.Ref<number>;
   readonly mainWindow: Ref.Ref<Option.Option<Electron.BrowserWindow>>;
@@ -314,7 +316,7 @@ function layerTest(input: {
           recordMetrics: () => Effect.void,
           shutdown: Effect.void,
         }),
-        layerDesktopEnvironment,
+        layerDesktopEnvironment(input.platform),
         layerDesktopAppSettings,
         layerDesktopClientSettings,
         layerDesktopServerExposure,
@@ -435,7 +437,7 @@ const makeSplashScenario = (createOutcomes: readonly (Electron.BrowserWindow | n
             recordMetrics: () => Effect.void,
             shutdown: Effect.void,
           }),
-          layerDesktopEnvironment,
+          layerDesktopEnvironment(),
           DesktopAppSettings.layerTest(),
           layerDesktopClientSettings,
           layerDesktopServerExposure,
@@ -656,56 +658,59 @@ describe("DesktopWindow", () => {
       }),
   );
 
-  it.effect("leaves Cmd+W to the renderer and blocks repeated presses", () =>
-    Effect.gen(function* () {
-      const fakeWindow = makeFakeBrowserWindow();
-      const createCount = yield* Ref.make(0);
-      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
-      const layer = layerTest({
-        window: fakeWindow.window,
-        createCount,
-        mainWindow,
-      });
+  it.effect.each(["darwin", "linux", "win32"] as const)(
+    "routes close shortcuts and shell key repeats on %s",
+    (platform) =>
+      Effect.gen(function* () {
+        const fakeWindow = makeFakeBrowserWindow();
+        const createCount = yield* Ref.make(0);
+        const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+        const layer = layerTest({
+          platform,
+          window: fakeWindow.window,
+          createCount,
+          mainWindow,
+        });
 
-      yield* Effect.gen(function* () {
-        const desktopWindow = yield* DesktopWindow.DesktopWindow;
-        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        yield* Effect.gen(function* () {
+          const desktopWindow = yield* DesktopWindow.DesktopWindow;
+          yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
 
-        const beforeInput = fakeWindow.webContentsListeners.get("before-input-event");
-        if (!beforeInput) {
-          return yield* Effect.die("before-input-event listener was not registered");
-        }
+          const beforeInput = fakeWindow.webContentsListeners.get("before-input-event");
+          if (!beforeInput) {
+            return yield* Effect.die("before-input-event listener was not registered");
+          }
 
-        let prevented = false;
-        const event = { preventDefault: () => (prevented = true) };
-        const input = {
-          type: "keyDown",
-          isAutoRepeat: true,
-          key: "W",
-          meta: true,
-          control: false,
-          alt: false,
-          shift: false,
-        };
-        beforeInput(event, input);
-        assert.isTrue(prevented);
+          let prevented = false;
+          const event = { preventDefault: () => (prevented = true) };
+          const input = {
+            type: "keyDown",
+            isAutoRepeat: true,
+            key: "W",
+            meta: platform === "darwin",
+            control: platform !== "darwin",
+            alt: false,
+            shift: false,
+          };
+          beforeInput(event, input);
+          assert.strictEqual(prevented, platform !== "linux");
 
-        prevented = false;
-        beforeInput(event, { ...input, isAutoRepeat: false });
-        assert.isFalse(prevented);
+          prevented = false;
+          beforeInput(event, { ...input, isAutoRepeat: false });
+          assert.isFalse(prevented);
 
-        prevented = false;
-        beforeInput(event, { ...input, meta: false });
-        assert.isFalse(prevented);
+          prevented = false;
+          beforeInput(event, { ...input, meta: false, control: false });
+          assert.isFalse(prevented);
 
-        assert.deepEqual(
-          fakeWindow.setIgnoreMenuShortcuts.mock.calls.map(([ignore]) => ignore),
-          [true, true, false],
-        );
-        beforeInput(event, { ...input, key: "r", isAutoRepeat: false });
-        assert.isFalse(fakeWindow.setIgnoreMenuShortcuts.mock.lastCall?.[0]);
-      }).pipe(Effect.provide(layer));
-    }),
+          assert.deepEqual(
+            fakeWindow.setIgnoreMenuShortcuts.mock.calls.map(([ignore]) => ignore),
+            [true, true, false],
+          );
+          beforeInput(event, { ...input, key: "r", isAutoRepeat: false });
+          assert.isFalse(fakeWindow.setIgnoreMenuShortcuts.mock.lastCall?.[0]);
+        }).pipe(Effect.provide(layer));
+      }),
   );
 
   it.effect("ignores input that arrives after the window is destroyed", () =>

@@ -266,6 +266,50 @@ describe("thread undo shortcut", () => {
 });
 
 describe("split/new/close terminal shortcuts", () => {
+  it("leaves Linux desktop terminal control keys to the shell", () => {
+    for (const [key, command, linuxKey] of [
+      ["b", "sidebar.toggle", null],
+      ["j", "terminal.toggle", null],
+      ["o", "editor.openFavorite", null],
+      ["d", "terminal.split", "o"],
+      ["n", "terminal.new", "n"],
+      ["w", "terminal.close", "w"],
+    ] as const) {
+      const shortcut = event({ key, ctrlKey: true });
+      const desktop = { isDesktop: true, terminalFocus: true };
+      const options = { platform: "Linux x86_64", context: desktop };
+      assert.isNull(resolveShortcutCommand(shortcut, DEFAULT_RESOLVED_KEYBINDINGS, options));
+      assert.strictEqual(
+        shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, command, options),
+        linuxKey === null ? null : `Ctrl+Shift+${linuxKey.toUpperCase()}`,
+      );
+      if (linuxKey !== null) {
+        assert.strictEqual(
+          resolveShortcutCommand(
+            event({ key: linuxKey, ctrlKey: true, shiftKey: true }),
+            DEFAULT_RESOLVED_KEYBINDINGS,
+            options,
+          ),
+          command,
+        );
+      }
+      assert.strictEqual(
+        resolveShortcutCommand(shortcut, DEFAULT_RESOLVED_KEYBINDINGS, {
+          platform: "Win32",
+          context: desktop,
+        }),
+        command,
+      );
+    }
+    assert.strictEqual(
+      resolveShortcutCommand(event({ key: "j", ctrlKey: true }), DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "Linux x86_64",
+        context: { isDesktop: true, terminalFocus: false },
+      }),
+      "terminal.toggle",
+    );
+  });
+
   it("supports when expressions", () => {
     const keybindings = compile([
       {
@@ -814,6 +858,23 @@ describe("isRichTextBoldShortcut", () => {
 });
 
 describe("composer and pull request shortcuts", () => {
+  it("leaves Ctrl+Shift+E to the Linux desktop input method during composition", () => {
+    const options = { platform: "Linux x86_64", context: { isDesktop: true } };
+    const chord = event({ key: "E", code: "KeyE", ctrlKey: true, shiftKey: true });
+    assert.equal(
+      resolveShortcutCommand(chord, DEFAULT_RESOLVED_KEYBINDINGS, options),
+      "composer.effort",
+    );
+    for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+      assert.isNull(
+        resolveShortcutCommand(
+          { ...chord, key: "Process", ...composition },
+          DEFAULT_RESOLVED_KEYBINDINGS,
+          options,
+        ),
+      );
+    }
+  });
   it("uses the dictation chord outside the terminal and preserves terminal split", () => {
     const chord = event({ key: "d", ctrlKey: true, shiftKey: true });
     assert.strictEqual(

@@ -1683,7 +1683,16 @@ function startAnnotation(
       teardown(true);
       return;
     }
-    if (shadowRoot.activeElement?.matches("input, textarea, select")) return;
+    if (
+      event.ctrlKey ||
+      event.altKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      shadowRoot.activeElement?.matches("input, textarea, select")
+    )
+      return;
     if (event.key === "v") tool = "select";
     else if (event.key === "r") tool = "marquee";
     else if (event.key === "d") tool = "draw";

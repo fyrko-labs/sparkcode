@@ -18,6 +18,7 @@ import { userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../test/render";
 
 import { flatToMarkdown, pmToFlat, serializeEditorDoc } from "~/composer-rich-text-doc";
+import { isLinuxDesktopClient } from "~/env";
 import { isMacPlatform } from "~/lib/utils";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import {
@@ -25,6 +26,8 @@ import {
   type ComposerPromptEditorHandle,
   type ComposerPromptEditorProps,
 } from "./ComposerPromptEditorTiptap";
+
+vi.mock(import("~/env"), { spy: true });
 
 const babysit: ServerProviderSkill = {
   name: "babysit",
@@ -210,6 +213,34 @@ it.each([
     await userEvent.keyboard(`{${mod}>}${key}{/${mod}}`);
     await userEvent.keyboard("X");
     await vi.waitFor(() => expect(serializeEditorDoc(editor.state.doc).value).toBe(expected));
+  },
+);
+
+it.each([true, false])(
+  "moves Ctrl+E to the current line end on Linux desktop (rich text: %s)",
+  async (richText) => {
+    await vi.mocked(isLinuxDesktopClient).withImplementation(
+      () => true,
+      async () => {
+        await using screen = await mountEditor("first line\nnext line", richText);
+        const { editor } = screen;
+        await act(async () => {
+          editor.view.focus();
+          editor.commands.setTextSelection(3);
+          const event = new KeyboardEvent("keydown", {
+            key: "e",
+            code: "KeyE",
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          });
+          editor.view.dom.dispatchEvent(event);
+          expect(event.defaultPrevented).toBe(true);
+        });
+        await userEvent.keyboard("!");
+        expect(serializeEditorDoc(editor.state.doc).value).toBe("first line!\nnext line");
+      },
+    );
   },
 );
 

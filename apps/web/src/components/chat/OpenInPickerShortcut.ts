@@ -10,6 +10,7 @@ import { usePreferredEditor } from "../../editorPreferences";
 import { editorLabelForPlatform } from "../../editorLabels";
 import { isOpenFavoriteEditorShortcut } from "../../keybindings";
 import { announce } from "../../lib/announce";
+import { isTerminalFocused } from "../../lib/terminalFocus";
 import { openRemoteEditorUrl, useRemoteCapableEditors, useRemoteOpenState } from "../../remoteOpen";
 import { registerCommands } from "../../shortcuts/dispatcher";
 import { shellEnvironment } from "../../state/shell";
@@ -68,7 +69,9 @@ export function useOpenFavoriteEditorShortcut({
       if (
         event.repeat ||
         event.defaultPrevented ||
-        !isOpenFavoriteEditorShortcut(event, keybindings)
+        !isOpenFavoriteEditorShortcut(event, keybindings, {
+          context: { terminalFocus: isTerminalFocused() },
+        })
       )
         return;
       if (!openInCwd || !preferredEditor) return;

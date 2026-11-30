@@ -18,7 +18,7 @@ import {
   type ShortcutEventLike as SharedShortcutEventLike,
   type ShortcutModifierStateLike,
 } from "@t3tools/shared/keybindings";
-import { isElectron } from "./env";
+import { isElectron, isLinuxDesktopClient } from "./env";
 import { isEditableFocused } from "./lib/editableFocus";
 import { projectScriptIdFromCommand } from "./projectScripts";
 
@@ -27,6 +27,8 @@ export { shortcutKeyFromEvent } from "@t3tools/shared/keybindings";
 
 export interface ShortcutEventLike extends SharedShortcutEventLike {
   target?: EventTarget | null;
+  isComposing?: boolean;
+  keyCode?: number;
 }
 
 export interface ShortcutMatchContext {
@@ -58,7 +60,11 @@ function resolvePlatform(options: ShortcutMatchOptions | undefined): string {
   return options?.platform ?? navigator.platform;
 }
 
-function resolveContext(options: ShortcutMatchOptions | undefined): ShortcutMatchContext {
+function resolveContext(
+  options: ShortcutMatchOptions | undefined,
+  target?: EventTarget | null,
+): ShortcutMatchContext {
+  const focused = target ?? (typeof document === "undefined" ? null : document.activeElement);
   return {
     terminalFocus: false,
     terminalOpen: false,
@@ -66,7 +72,13 @@ function resolveContext(options: ShortcutMatchOptions | undefined): ShortcutMatc
     previewOpen: false,
     isWeb: !isElectron,
     isDesktop: isElectron,
+    isLinuxDesktop: isLinuxDesktopClient(resolvePlatform(options), options?.context?.isDesktop),
     editableFocus: false,
+    richTextComposerFocus:
+      typeof HTMLElement !== "undefined" &&
+      focused instanceof HTMLElement &&
+      focused.dataset.composerRichText === "true" &&
+      focused.isContentEditable,
     ...options?.context,
   };
 }
@@ -182,7 +194,8 @@ export function resolveShortcutCommand(
   options?: ShortcutMatchOptions,
 ): KeybindingCommand | null {
   const platform = resolvePlatform(options);
-  const context = resolveContext(options);
+  const context = resolveContext(options, event.target);
+  if (context.isLinuxDesktop && (event.isComposing || event.keyCode === 229)) return null;
   if (options?.context?.editableFocus === undefined && typeof document !== "undefined") {
     context.editableFocus = isEditableFocused(event.target ?? document.activeElement);
   }

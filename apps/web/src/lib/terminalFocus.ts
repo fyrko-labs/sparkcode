@@ -6,17 +6,21 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
 
 export type TerminalFocusOwner = "drawer" | "right-panel";
 
-export function getTerminalFocusOwner(): TerminalFocusOwner | null {
+function focusedTerminal() {
   const activeElement = document.activeElement;
   if (!(activeElement instanceof HTMLElement)) return null;
   if (!activeElement.isConnected) return null;
-  const owner = activeElement.closest<HTMLElement>("[data-terminal-owner]")?.dataset.terminalOwner;
+  return activeElement.closest<HTMLElement>("[data-terminal-owner]");
+}
+
+export function getTerminalFocusOwner(): TerminalFocusOwner | null {
+  const owner = focusedTerminal()?.dataset.terminalOwner;
   if (owner === "drawer" || owner === "right-panel") return owner;
   return null;
 }
 
 export function isTerminalFocused(): boolean {
-  return getTerminalFocusOwner() !== null;
+  return focusedTerminal() !== null;
 }
 
 export function subscribeToTerminalFocusChanges(listener: () => void): () => void {

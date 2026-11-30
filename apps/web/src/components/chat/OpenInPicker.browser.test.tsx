@@ -1,5 +1,8 @@
 import { AuthOrchestrationOperateScope, EnvironmentId, type EditorId } from "@t3tools/contracts";
-import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import {
+  compileResolvedKeybindingsConfig,
+  DEFAULT_RESOLVED_KEYBINDINGS,
+} from "@t3tools/shared/keybindings";
 import { Cause } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -138,15 +141,19 @@ async function setup() {
       bubbles: true,
       cancelable: true,
     });
-    await act(async () => document.body.dispatchEvent(event));
+    await act(async () => (document.activeElement ?? document.body).dispatchEvent(event));
     return event;
   }
 
-  function FavoriteEditorFallback() {
+  function FavoriteEditorFallback({
+    keybindings = DEFAULT_RESOLVED_KEYBINDINGS,
+  }: {
+    keybindings?: typeof DEFAULT_RESOLVED_KEYBINDINGS;
+  }) {
     useOpenFavoriteEditorShortcut({
       enabled: true,
       environmentId: selected,
-      keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
+      keybindings,
       availableEditors: editors,
       openInCwd: "/work/project",
     });
@@ -201,6 +208,19 @@ describe("remote editor links", () => {
     expect((await pressOpenFavorite()).defaultPrevented).toBe(true);
     expect(state.openUrl).toHaveBeenCalledWith(expect.stringContaining("ssh-remote+sol"));
     expect(state.run).not.toHaveBeenCalled();
+
+    const keybindings = compileResolvedKeybindingsConfig([
+      { key: "ctrl+o", command: "editor.openFavorite", when: "!terminalFocus" },
+    ]);
+    await screen.rerender(
+      <>
+        <textarea data-terminal-owner="provider-auth" aria-label="Terminal input" />
+        <FavoriteEditorFallback keybindings={keybindings} />
+      </>,
+    );
+    document.querySelector<HTMLTextAreaElement>('[aria-label="Terminal input"]')!.focus();
+    expect((await pressOpenFavorite()).defaultPrevented).toBe(false);
+    expect(state.openUrl).toHaveBeenCalledTimes(1);
   });
 
   it("explains why a phone or tablet browser has no editor to open", async () => {

@@ -94,22 +94,61 @@ function isSameKeybindingRule(left: KeybindingRule, right: KeybindingRule): bool
   return keybindingRuleIdentity(left) === keybindingRuleIdentity(right);
 }
 
-const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
+interface DefaultKeybindingMigration {
   readonly id: string;
-  readonly alongside: KeybindingRule;
-  readonly rule: KeybindingRule;
-}> = [
+  readonly previous: KeybindingRule;
+  readonly replacement?: KeybindingRule;
+  readonly addition?: KeybindingRule;
+}
+
+function linuxTerminalDefaultMigration(
+  command: KeybindingRule["command"],
+  key: string,
+  linuxTerminalKey?: string,
+): DefaultKeybindingMigration {
+  const previous = { command, key };
+  if (linuxTerminalKey === undefined) {
+    return {
+      id: `linux-terminal:${command}`,
+      previous,
+      replacement: { ...previous, when: "!isLinuxDesktop || !terminalFocus" },
+    };
+  }
+  return {
+    id: `linux-terminal:${command}`,
+    previous: { ...previous, when: "terminalFocus" },
+    replacement: { ...previous, when: "terminalFocus && !isLinuxDesktop" },
+    addition: { command, key: linuxTerminalKey, when: "terminalFocus && isLinuxDesktop" },
+  };
+}
+
+const DEFAULT_KEYBINDING_MIGRATIONS: ReadonlyArray<DefaultKeybindingMigration> = [
   {
     id: "composer.sendBackground:mod+enter",
-    alongside: {
+    previous: {
       key: "mod+alt+enter",
       command: "composer.sendBackground",
       when: "composerFocus && draftThreadRoute",
     },
-    rule: {
+    addition: {
       key: "mod+enter",
       command: "composer.sendBackground",
       when: "composerFocus && draftThreadRoute",
+    },
+  },
+  linuxTerminalDefaultMigration("sidebar.toggle", "mod+b"),
+  linuxTerminalDefaultMigration("terminal.toggle", "mod+j"),
+  linuxTerminalDefaultMigration("editor.openFavorite", "mod+o"),
+  linuxTerminalDefaultMigration("terminal.split", "mod+d", "ctrl+shift+o"),
+  linuxTerminalDefaultMigration("terminal.new", "mod+n", "ctrl+shift+n"),
+  linuxTerminalDefaultMigration("terminal.close", "mod+w", "ctrl+shift+w"),
+  {
+    id: "linux-composer:thread.settle",
+    previous: { key: "mod+shift+s", command: "thread.settle", when: "!terminalFocus" },
+    replacement: {
+      key: "mod+shift+s",
+      command: "thread.settle",
+      when: "!terminalFocus && (!isLinuxDesktop || !richTextComposerFocus)",
     },
   },
 ];
@@ -444,16 +483,16 @@ const make = Effect.gen(function* () {
   const syncDefaultKeybindingsOnStartup = upsertSemaphore.withPermits(1)(
     Effect.gen(function* () {
       const appliedMigrationIds = yield* readAppliedMigrationIds;
-      const pendingLateDefaults = LATE_DEFAULT_KEYBINDINGS.filter(
-        (late) => !appliedMigrationIds.has(late.id),
+      const pendingMigrations = DEFAULT_KEYBINDING_MIGRATIONS.filter(
+        (migration) => !appliedMigrationIds.has(migration.id),
       );
       const configExists = yield* readConfigExists;
       if (!configExists) {
         yield* writeConfigAtomically(DEFAULT_KEYBINDINGS);
-        if (pendingLateDefaults.length > 0) {
+        if (pendingMigrations.length > 0) {
           yield* recordAppliedMigrations([
             ...appliedMigrationIds,
-            ...LATE_DEFAULT_KEYBINDINGS.map((late) => late.id),
+            ...pendingMigrations.map((migration) => migration.id),
           ]);
         }
         yield* Cache.invalidate(resolvedConfigCache, resolvedConfigCacheKey);
@@ -472,7 +511,12 @@ const make = Effect.gen(function* () {
         yield* Cache.invalidate(resolvedConfigCache, resolvedConfigCacheKey);
         return;
       }
-      const customConfig = runtimeConfig.keybindings;
+      const customConfig = runtimeConfig.keybindings.map(
+        (entry) =>
+          pendingMigrations.find(
+            (migration) => migration.replacement && isSameKeybindingRule(entry, migration.previous),
+          )?.replacement ?? entry,
+      );
       const existingCommands = new Set(customConfig.map((entry) => entry.command));
       const missingDefaults: KeybindingRule[] = [];
       const shortcutConflictWarnings: Array<{
@@ -499,12 +543,13 @@ const make = Effect.gen(function* () {
         }
         missingDefaults.push(defaultRule);
       }
-      for (const { alongside, rule } of pendingLateDefaults) {
+      for (const { previous, replacement, addition } of pendingMigrations) {
         if (
-          customConfig.some((entry) => isSameKeybindingRule(entry, alongside)) &&
-          !customConfig.some((entry) => hasSameShortcutContext(entry, rule))
+          addition &&
+          customConfig.some((entry) => isSameKeybindingRule(entry, replacement ?? previous)) &&
+          !customConfig.some((entry) => hasSameShortcutContext(entry, addition))
         ) {
-          missingDefaults.push(rule);
+          missingDefaults.push(addition);
         }
       }
       for (const conflict of shortcutConflictWarnings) {
@@ -542,16 +587,20 @@ const make = Effect.gen(function* () {
           commands: skippedDefaults.map((rule) => rule.command),
         });
       }
-      if (defaultsToAppend.length > 0) {
+      if (
+        defaultsToAppend.length > 0 ||
+        customConfig.some((rule, i) => rule !== runtimeConfig.keybindings[i])
+      ) {
         yield* writeConfigAtomically([...defaultsToAppend, ...customConfig]);
       }
-      const settledLateDefaults = pendingLateDefaults.filter(
-        (late) => !skippedDefaults.includes(late.rule),
+      const settledMigrations = pendingMigrations.filter(
+        ({ addition }) =>
+          !addition || !skippedDefaults.some((rule) => isSameKeybindingRule(rule, addition)),
       );
-      if (settledLateDefaults.length > 0) {
+      if (settledMigrations.length > 0) {
         yield* recordAppliedMigrations([
           ...appliedMigrationIds,
-          ...settledLateDefaults.map((late) => late.id),
+          ...settledMigrations.map((migration) => migration.id),
         ]);
       }
       yield* Cache.invalidate(resolvedConfigCache, resolvedConfigCacheKey);

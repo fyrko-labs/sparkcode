@@ -1,12 +1,30 @@
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts";
-import { useEffect, useState } from "react";
-import { expect, it } from "vite-plus/test";
+import type { TiptapEditorHTMLElement } from "@tiptap/core";
+import { createRef, type ReactNode, useEffect, useState } from "react";
+import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
-import { render } from "../../../test/render";
+import {
+  compileResolvedKeybindingsConfig,
+  DEFAULT_RESOLVED_KEYBINDINGS,
+} from "@t3tools/shared/keybindings";
+import { ComposerPromptEditorTiptap } from "../ComposerPromptEditorTiptap";
+import { serializeEditorDoc } from "~/composer-rich-text-doc";
+import { act, render } from "../../../test/render";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { useChatShortcuts } from "./useChatShortcuts";
+
+// ProseMirror picks Ctrl or Meta for Mod when its module loads.
+vi.hoisted(() => vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64"));
+vi.mock(import("~/env"), async (load) => {
+  const env = await load();
+  return {
+    ...env,
+    isLinuxDesktopClient: (platform?: string, desktop = true) =>
+      env.isLinuxDesktopClient(platform, desktop),
+  };
+});
 
 const shortcutContext = {
   terminalFocus: false,
@@ -47,12 +65,23 @@ function Launcher(props: { keys: string; received: string[] }) {
 
 // The chat's shortcut listener registers when the chat mounts, so a launcher that opens
 // later registers after it. Tests mount the chat first and add the launcher by rerendering.
-function Chat(props: { composerKeys: string[]; launcher?: { keys: string; received: string[] } }) {
+function Chat(props: {
+  composerKeys: string[];
+  launcher?: { keys: string; received: string[] };
+  onSettle?: () => void;
+  bindings?: ResolvedKeybindingsConfig;
+  children?: ReactNode;
+}) {
   useChatShortcuts({
     enabled: true,
-    keybindings: [],
+    keybindings: props.bindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
     scriptKeybindings: [],
-    getShortcutContext: () => shortcutContext,
+    getShortcutContext: (target) => ({
+      ...shortcutContext,
+      isDesktop: true,
+      isWeb: false,
+      composerFocus: target instanceof HTMLElement && target.dataset.testid === "composer-editor",
+    }),
     threadFindActive: false,
     // Type-to-focus only calls insertTextAtEnd, so the stand-in composer implements just that.
     composerRef: {
@@ -65,14 +94,59 @@ function Chat(props: { composerKeys: string[]; launcher?: { keys: string; receiv
     },
     branchToolbarRef: { current: null },
     closeThreadFind: () => {},
-    commands: {},
+    commands: props.onSettle ? { "thread.settle": props.onSettle } : {},
     fallback: () => undefined,
   });
-  return props.launcher ? <Launcher {...props.launcher} /> : null;
+  return props.launcher ? <Launcher {...props.launcher} /> : props.children;
 }
 
 // router: false because the chat shortcuts and the launcher stand-in never navigate.
 const options = { router: false } as const;
+
+it.each([false, true])(
+  "routes Ctrl+Shift+S on Linux desktop with a custom settle binding: %s",
+  async (custom) => {
+    const settle = vi.fn();
+    const bindings = custom
+      ? compileResolvedKeybindingsConfig([
+          { command: "thread.settle", key: "ctrl+shift+s", when: "composerFocus" },
+        ])
+      : DEFAULT_RESOLVED_KEYBINDINGS;
+    await using screen = await render(
+      <Chat composerKeys={[]} onSettle={settle} bindings={bindings}>
+        <ComposerPromptEditorTiptap
+          editorRef={createRef()}
+          value="word"
+          cursor={4}
+          richTextEnabled
+          contextRecords={new Map()}
+          skills={[]}
+          disabled={false}
+          placeholder=""
+          ariaLabel="Composer"
+          onChange={() => {}}
+          onPaste={() => {}}
+        />
+        <button>Thread</button>
+      </Chat>,
+      options,
+    );
+    const editor = (
+      screen.getByRole("textbox", { name: "Composer" }).element() as TiptapEditorHTMLElement
+    ).editor;
+    if (!editor) throw new Error("Composer did not mount");
+    await act(async () => {
+      editor.view.focus();
+      editor.commands.setTextSelection({ from: 1, to: 5 });
+    });
+    await userEvent.keyboard("{Control>}{Shift>}S{/Shift}{/Control}");
+    expect(settle).toHaveBeenCalledTimes(custom ? 1 : 0);
+    expect(serializeEditorDoc(editor.state.doc).value).toBe(custom ? "word" : "~~word~~");
+    await screen.getByRole("button", { name: "Thread" }).click();
+    await userEvent.keyboard("{Control>}{Shift>}S{/Shift}{/Control}");
+    expect(settle).toHaveBeenCalledOnce();
+  },
+);
 
 it("leaves the launcher's letters to the launcher, in either case", async () => {
   const composerKeys: string[] = [];

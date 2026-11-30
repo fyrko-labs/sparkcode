@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { documentChipKindForFileName } from "~/pierre-icons";
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
+import { resolveEventKeys } from "@t3tools/shared/keybindings";
 import {
   Extension,
   findChildren,
@@ -60,6 +61,7 @@ import {
   pastedPathQueryLength,
 } from "~/composer-logic";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { isLinuxDesktopClient } from "~/env";
 import { caretLineDirection, ComposerTextDirectionExtension } from "~/composer-text-direction";
 import {
   collapseShownMarkdownSource,
@@ -702,6 +704,23 @@ const headingInputRule = new InputRule({
   },
 });
 
+function composerCaretBoundary(event: KeyboardEvent): "lineboundary" | "documentboundary" | null {
+  if (event.altKey || event.isComposing || event.keyCode === 229) return null;
+  if (event.ctrlKey) {
+    // Linux desktop keeps Readline's Ctrl+E ahead of Tiptap's inline-code mark.
+    return isLinuxDesktopClient() &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      resolveEventKeys(event).has("e")
+      ? "lineboundary"
+      : null;
+  }
+  if (!isMacPlatform(navigator.platform)) return null;
+  if (!event.metaKey) return event.key === "Home" || event.key === "End" ? "lineboundary" : null;
+  if (event.key === "ArrowLeft" || event.key === "ArrowRight") return "lineboundary";
+  return event.key === "ArrowUp" || event.key === "ArrowDown" ? "documentboundary" : null;
+}
+
 function isInCodeBlock(view: EditorView): boolean {
   return view.state.selection.$from.parent.type.spec.code === true;
 }
@@ -1127,22 +1146,8 @@ function ComposerPromptEditorTiptapInner(
         handleKeyDown: (view, event) => {
           // In a right-to-left line the start is on the right.
           const backArrow = caretLineDirection(view.state) === "rtl" ? "ArrowRight" : "ArrowLeft";
-          const boundary = event.metaKey
-            ? event.key === "ArrowLeft" || event.key === "ArrowRight"
-              ? "lineboundary"
-              : event.key === "ArrowUp" || event.key === "ArrowDown"
-                ? "documentboundary"
-                : null
-            : event.key === "Home" || event.key === "End"
-              ? "lineboundary"
-              : null;
-          if (
-            isMacPlatform(navigator.platform) &&
-            boundary &&
-            !event.altKey &&
-            !event.ctrlKey &&
-            !event.isComposing
-          ) {
+          const boundary = composerCaretBoundary(event);
+          if (boundary) {
             const selection = window.getSelection();
             if (
               selection?.anchorNode &&

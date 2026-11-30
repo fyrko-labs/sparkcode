@@ -125,13 +125,15 @@ Join modifiers and a key with `+`, such as `mod+shift+d` or `ctrl+l`.
 
 Available context keys are `terminalFocus`, `terminalOpen`, `previewFocus`,
 `previewOpen`, `rightPanelOpen`, `modelPickerOpen`, `usagePageOpen`, `composerFocus`,
-`draftThreadRoute`, `turnRunning`, `editableFocus`, `isWeb`, and `isDesktop`.
+`draftThreadRoute`, `turnRunning`, `editableFocus`, `richTextComposerFocus`, `isWeb`, `isDesktop`, and `isLinuxDesktop`.
 `rightPanelOpen` applies only to `rightPanel.new` and is true while the right panel is
 open; the default `mod+t` uses it to open the panel's new-tab menu.
 `draftThreadRoute` is true on a draft thread, including a restored draft, until it is first sent.
 `editableFocus` is true while a text field, the composer, or another editor has
-the keyboard. `isWeb` is true in a browser tab. `isDesktop` is true in the
-desktop app. Unknown keys evaluate to `false`.
+the keyboard. `richTextComposerFocus` is true when the rich-text chat editor has
+focus. `isWeb` is true in a browser tab. `isDesktop` is true in the
+desktop app. `isLinuxDesktop` matches the Linux desktop app on the machine where
+you press the key, including when you connect to a remote environment. Unknown keys evaluate to `false`.
 
 `mod+1` through `mod+9` jump to the first nine threads, and to models while the
 model picker is open. The thread jumps do not run while the model picker is open.
@@ -192,8 +194,14 @@ through the pages you have visited, like a browser's back and forward buttons.
 
 ## Reserved shortcuts
 
-In the desktop app, `mod+w` closes the focused terminal or the active right-panel
-tab. When nothing remains to close, it does nothing; it never closes the window. In a browser, `mod+w`
+With a chat terminal focused in the Linux desktop app, use `Ctrl+Shift+N` to open a
+terminal, `Ctrl+Shift+O` to split horizontally, `Ctrl+Shift+D` to split vertically,
+and `Ctrl+Shift+W` to close it. The shell receives `Ctrl+B`, `Ctrl+D`, `Ctrl+J`,
+`Ctrl+N`, `Ctrl+O`, and `Ctrl+W`. Click outside the terminal to toggle the sidebar
+with `Ctrl+B` or the terminal drawer with `Ctrl+J`.
+
+On macOS and Windows, `mod+w` closes a focused terminal. In the desktop app, it
+closes the active right-panel tab when focus is outside a terminal. In a browser, `mod+w`
 closes the browser tab; rebind `rightPanel.close` and `terminal.close` to an available
 shortcut such as `alt+w`.
 

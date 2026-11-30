@@ -274,6 +274,54 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  it.effect("updates saved Linux desktop defaults once and preserves custom bindings", () =>
+    Effect.gen(function* () {
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      const keybindings = yield* Keybindings.Keybindings;
+      const legacy = { key: "mod+w", command: "terminal.close", when: "terminalFocus" } as const;
+      const custom = { key: "ctrl+n", command: "terminal.new", when: "terminalFocus" } as const;
+      const settle = {
+        key: "mod+shift+s",
+        command: "thread.settle",
+        when: "!terminalFocus",
+      } as const;
+      const customSettle = { ...settle, key: "ctrl+shift+s", when: "composerFocus" };
+      yield* writeKeybindingsConfig(keybindingsConfigPath, [legacy, custom, settle, customSettle]);
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      const saved = yield* readKeybindingsConfig(keybindingsConfigPath);
+      assert.deepStrictEqual(
+        saved.filter((rule) => rule.command === "terminal.close"),
+        [
+          {
+            key: "ctrl+shift+w",
+            command: "terminal.close",
+            when: "terminalFocus && isLinuxDesktop",
+          },
+          { ...legacy, when: "terminalFocus && !isLinuxDesktop" },
+        ],
+      );
+      assert.deepStrictEqual(
+        saved.filter((rule) => rule.command === "terminal.new"),
+        [custom],
+      );
+      assert.deepStrictEqual(
+        saved.filter((rule) => rule.command === "thread.settle"),
+        [
+          { ...settle, when: "!terminalFocus && (!isLinuxDesktop || !richTextComposerFocus)" },
+          customSettle,
+        ],
+      );
+
+      yield* writeKeybindingsConfig(keybindingsConfigPath, [legacy]);
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      const restored = yield* readKeybindingsConfig(keybindingsConfigPath);
+      assert.deepStrictEqual(
+        restored.filter((rule) => rule.command === "terminal.close"),
+        [legacy],
+      );
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("leaves a customized command without the late default", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
@@ -329,7 +377,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     return Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
       yield* writeKeybindingsConfig(keybindingsConfigPath, [
-        { key: "mod+j", command: "script.custom-action.run" },
+        { key: "mod+alt+b", command: "script.custom-action.run" },
       ]);
 
       yield* Effect.gen(function* () {
@@ -338,7 +386,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       });
 
       const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
-      assert.isFalse(persisted.some((entry) => entry.command === "terminal.toggle"));
+      assert.isFalse(persisted.some((entry) => entry.command === "rightPanel.toggle"));
       assert.isTrue(persisted.some((entry) => entry.command === "script.custom-action.run"));
 
       assert.isTrue(
